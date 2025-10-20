@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Memoriespiel – Naturkunde (2 Spieler) – FIX</title>
+<style>
+  :root { --bg:#0f172a; --card:#111827; --accent:#38bdf8; --ok:#22c55e; --bad:#ef4444; --muted:#1f2937; }
+  * { box-sizing: border-box; }
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:#e5e7eb;display:flex;flex-direction:column;min-height:100vh}
+  header{padding:14px 18px;border-bottom:1px solid #1f2937;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .hud{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .pill{padding:6px 12px;border-radius:999px;background:#0b1220;border:1px solid #1f2937}
+  .btn{background:var(--accent);border:0;color:#0b1220;padding:8px 14px;border-radius:999px;font-weight:700;cursor:pointer}
+  .wrap{max-width:1100px;margin:0 auto;padding:16px}
+  .info{opacity:.85;font-size:.95rem;margin:0 0 12px}
+  .grid{display:grid;gap:10px;grid-template-columns:repeat(6,1fr)}
+  @media (max-width: 900px){ .grid{grid-template-columns:repeat(4,1fr)} }
+  @media (max-width: 640px){ .grid{grid-template-columns:repeat(3,1fr)} }
+  .card{position:relative;aspect-ratio:3/2;border-radius:14px;cursor:pointer;perspective:1000px;outline:none}
+  .inner{position:absolute;inset:0;border-radius:14px;transition:transform .4s;transform-style:preserve-3d}
+  .front,.back{
+    position:absolute;inset:0;border-radius:14px;display:flex;align-items:center;justify-content:center;
+    padding:10px;text-align:center;
+    backface-visibility:hidden;-webkit-backface-visibility:hidden;transform-style:preserve-3d;
+    color:#e5e7eb;
+  }
+  .front{background:var(--card);border:1px solid var(--muted); transform: translateZ(1px);}
+  .back{background:#0b1220;border:1px dashed var(--muted); transform: rotateY(180deg) translateZ(1px);}
+  .front span, .back span{display:block;max-width:95%;line-height:1.2;word-break:break-word}
+  .flipped .inner{transform:rotateY(180deg)}
+  .matched .front{background:#0e3b20;border-color:#14532d}
+  .turn{font-weight:800}
+  .muted{opacity:.75}
+  .subtitle{opacity:.8;margin:.25rem 0 1rem}
+  .small{font-size:.85rem}
+  dialog{border:0;border-radius:16px;padding:0;max-width:560px;width:92%}
+  .modal{background:#0b1220;color:#e5e7eb;border:1px solid #1f2937;border-radius:16px;padding:18px}
+  .modal footer{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+  .legend span{padding:4px 10px;border-radius:999px;background:#0f172a;border:1px solid #1f2937}
+</style>
+</head>
+<body>
+  <header>
+    <div class="hud">
+      <span class="pill">Spieler 1: <strong id="p1">0</strong></span>
+      <span class="pill">Spieler 2: <strong id="p2">0</strong></span>
+      <span class="pill">Am Zug: <strong id="turn" class="turn">Spieler 1</strong></span>
+    </div>
+    <div class="hud">
+      <select id="topic" class="pill" title="Themenpaket wählen">
+        <option value="mix">Thema: Gemischte Karten</option>
+        <option value="zustand">Aggregatzustände</option>
+        <option value="nahrung">Nahrungskette & Ernährung</option>
+        <option value="wasser">Wasserkreislauf</option>
+        <option value="sinn">Sinnesorgane</option>
+      </select>
+      <button class="btn" id="restart">Neustart</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <p class="info">Ziel: Finde Paare aus <em>Begriff</em> und <em>Definition</em>. Wer ein Paar findet, erhält 1 Punkt und bleibt am Zug. Bei Fehlversuch wechselt der Zug. Ideal für 5. Klasse Naturkunde.</p>
+    <div class="legend small">
+      <span>🧠 Lernkarten</span><span>2 Spieler</span><span>Offline</span>
+    </div>
+    <p class="subtitle small muted">Bearbeitung: Unten in <code>DECKS</code> kannst du eigene Paare ergänzen oder Themen anpassen.</p>
+    <div class="grid" id="grid" aria-label="Spielfeld"></div>
+  </div>
+
+  <dialog id="enddlg" aria-label="Spielende">
+    <div class="modal">
+      <h2>Spiel beendet</h2>
+      <p id="result"></p>
+      <footer>
+        <button class="btn" id="again">Noch mal spielen</button>
+      </footer>
+    </div>
+  </dialog>
+
+<script>
+/* ========= INHALT: THEMEN-PAKETE ========= */
+const DECKS = {
+  zustand: [
+    { term:"Aggregatzustände", def:"fest – flüssig – gasförmig" },
+    { term:"Schmelzen", def:"Übergang von fest zu flüssig" },
+    { term:"Verdampfen", def:"Übergang von flüssig zu gasförmig" },
+    { term:"Erstarren", def:"Übergang von flüssig zu fest" },
+    { term:"Kondensation", def:"Übergang von gasförmig zu flüssig" },
+    { term:"Sublimation", def:"Übergang von fest zu gasförmig" },
+    { term:"Dichte", def:"Masse pro Volumen" },
+    { term:"Molekül", def:"Zusammenschluss von Atomen" },
+  ],
+  nahrung: [
+    { term:"Produzent", def:"Pflanze, stellt Nahrung durch Photosynthese her" },
+    { term:"Konsument", def:"Tier, das andere Lebewesen frisst" },
+    { term:"Destruent", def:"Zerlegt tote Organismen (z. B. Pilze, Bakterien)" },
+    { term:"Nahrungskette", def:"Pfeile zeigen: wird gefressen von" },
+    { term:"Herbivore", def:"Pflanzenfresser" },
+    { term:"Carnivore", def:"Fleischfresser" },
+    { term:"Omnivore", def:"Allesfresser" },
+    { term:"Top-Prädator", def:"Steht am Ende der Nahrungskette" },
+  ],
+  wasser: [
+    { term:"Verdunstung", def:"Wasser wird zu Wasserdampf" },
+    { term:"Kondensation", def:"Wasserdampf wird zu Wolken/Tröpfchen" },
+    { term:"Niederschlag", def:"Regen, Schnee, Hagel" },
+    { term:"Versickerung", def:"Wasser dringt in den Boden ein" },
+    { term:"Grundwasser", def:"Unterirdisches Wasser" },
+    { term:"Abfluss", def:"Rückfluss ins Meer über Bäche/Flüsse" },
+    { term:"Transpiration", def:"Abgabe von Wasserdampf durch Blätter" },
+    { term:"Kreislauf", def:"Geschlossener Prozess des Wassers auf der Erde" },
+  ],
+  sinn: [
+    { term:"Sehsinn", def:"Auge, erkennt Licht und Farben" },
+    { term:"Hörsinn", def:"Ohr, erkennt Töne und Geräusche" },
+    { term:"Geruchssinn", def:"Nase, erkennt Düfte und Gase" },
+    { term:"Geschmackssinn", def:"Zunge, erkennt süß/sauer/salzig/bitter/umami" },
+    { term:"Tastsinn", def:"Haut, erkennt Druck/Temperatur/Schmerz" },
+    { term:"Gleichgewichtssinn", def:"Innenohr, hilft beim Balancehalten" },
+    { term:"Reiz", def:"Einwirkung aus der Umwelt" },
+    { term:"Reaktion", def:"Antwort des Körpers auf einen Reiz" },
+  ],
+};
+
+function mixedDeck(){
+  const names = Object.keys(DECKS);
+  let pool = [];
+  for(const n of names){ pool = pool.concat(DECKS[n].slice(0,4)); }
+  return pool;
+}
+
+/* ========= SPIEL-LOGIK ========= */
+const grid = document.getElementById("grid");
+const p1El = document.getElementById("p1");
+const p2El = document.getElementById("p2");
+const turnEl = document.getElementById("turn");
+const topicSel = document.getElementById("topic");
+const enddlg = document.getElementById("enddlg");
+const result = document.getElementById("result");
+
+let deck = [];
+let cards = [];
+let first = null, second = null;
+let lock = false;
+let p1 = 0, p2 = 0, turn = 1; // 1 oder 2
+
+function start(){
+  const choice = topicSel.value;
+  deck = choice === "mix" ? mixedDeck() : [...DECKS[choice]];
+  buildCards(deck);
+  render();
+  p1 = p2 = 0; turn = 1;
+  updateHUD();
+  if (enddlg.open) enddlg.close();
+}
+
+function buildCards(pairs){
+  cards = [];
+  let id = 0;
+  for (const pair of pairs){
+    const pid = id++;
+    cards.push({ id: pid+"A", pid, text: pair.term, type:"term", matched:false });
+    cards.push({ id: pid+"B", pid, text: pair.def,  type:"def",  matched:false });
+  }
+  shuffle(cards);
+}
+
+function shuffle(arr){
+  for (let i=arr.length-1; i>0; i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+function render(){
+  grid.innerHTML = "";
+  for (const c of cards){
+    const btn = document.createElement("button");
+    btn.className = "card";
+    btn.setAttribute("aria-label","Karte");
+    btn.dataset.id = c.id;
+    btn.innerHTML = `
+      <div class="inner">
+        <div class="front"><span>${escapeHtml("?" )}</span></div>
+        <div class="back"><span>${escapeHtml(c.text)}</span></div>
+      </div>`;
+    btn.addEventListener("click", ()=>onFlip(btn, c));
+    grid.appendChild(btn);
+  }
+}
+
+function onFlip(btn, c){
+  if (lock || c.matched) return;
+  const isFlipped = btn.classList.contains("flipped");
+  if (isFlipped) return;
+  btn.classList.add("flipped");
+  if (!first){ first = { btn, card:c }; return; }
+  if (first && !second){
+    second = { btn, card:c };
+    checkPair();
+  }
+}
+
+function checkPair(){
+  lock = true;
+  const match = first.card.pid === second.card.pid && first.card.type !== second.card.type;
+  setTimeout(()=>{
+    if (match){
+      first.card.matched = true;
+      second.card.matched = true;
+      first.btn.classList.add("matched");
+      second.btn.classList.add("matched");
+      if (turn === 1) { p1++; } else { p2++; }
+    } else {
+      first.btn.classList.remove("flipped");
+      second.btn.classList.remove("flipped");
+      turn = turn === 1 ? 2 : 1;
+    }
+    first = second = null;
+    updateHUD();
+    lock = false;
+    if (cards.every(c=>c.matched)) finish();
+  }, 800);
+}
+
+function finish(){
+  const text = p1>p2 ? "🎉 Spieler 1 gewinnt!" : (p2>p1 ? "🎉 Spieler 2 gewinnt!" : "🤝 Unentschieden!");
+  result.textContent = `${text} – Endstand: ${p1}:${p2}`;
+  enddlg.showModal();
+}
+
+function updateHUD(){
+  p1El.textContent = p1;
+  p2El.textContent = p2;
+  turnEl.textContent = turn === 1 ? "Spieler 1" : "Spieler 2";
+}
+
+document.getElementById("restart").addEventListener("click", start);
+document.getElementById("again").addEventListener("click", start);
+topicSel.addEventListener("change", start);
+
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, s => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"
+  })[s]);
+}
+
+document.addEventListener("keydown", (e)=>{
+  if (e.key === "Enter" && document.activeElement && document.activeElement.classList.contains("card")){
+    document.activeElement.click();
+  }
+});
+
+start();
+</script>
+</body>
+</html>
